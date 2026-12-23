@@ -1,0 +1,3 @@
+# Python 3.9+ is required.
+# All scripts use only the Python standard library; there are no third-party
+# packages to install.  This file intentionally stays dependency-free.

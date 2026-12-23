@@ -1,0 +1,12 @@
+# 复制为 config.yaml 后可给 build_cross_links.py 提供默认值。
+# config.yaml 已被 .gitignore 忽略，不要提交本地路径或个人设置。
+# 为了保持零第三方依赖，列表使用逗号分隔的字符串。
+vault: ./examples
+# 留空表示自动扫描 vault 的一级目录；也可写成 "学科甲=./A,学科乙=./B"。
+subjects: ""
+max_per_subject: 6
+# 命中笔记数超过该值的词条会被视为全库泛词并熔断。
+df_limit: 35
+fuse_core_titles: false
+# 额外泛词，避免为“概述”“小结”等标题生成无意义双链。
+noise_terms: "概述, 简介, 前言, 小结, 总结, 目录, 参考"
