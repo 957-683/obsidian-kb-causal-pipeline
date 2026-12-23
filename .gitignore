@@ -1,0 +1,55 @@
+# ---- 本地凭据与个人配置 ----
+.env
+.env.*
+config.yaml
+*.local.yaml
+*.key
+*.pem
+*.bak
+.obsidian/
+.trash/
+
+# ---- 二进制资料与可能含版权的原始文件 ----
+*.pdf
+*.zip
+*.7z
+*.rar
+*.doc
+*.docx
+*.ppt
+*.pptx
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.mp3
+*.mp4
+
+# ---- 自动生成的复核/报告文件与临时草稿 ----
+# 双下划线规则覆盖各类人工复核清单，不把清单名称本身写入仓库。
+_*_*.md
+*_report.md
+causal_cards_review.md
+_latex_bugs_report.md
+.selftest/
+temp_*/
+temp/
+tmp/
+build/
+dist/
+.apply-cards-*
+.crosslink-*
+
+# ---- Python 与编辑器缓存 ----
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

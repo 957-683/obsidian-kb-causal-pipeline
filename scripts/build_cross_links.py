@@ -15,8 +15,12 @@
    不改动正文。重复运行结果不变。
 
 用法：
-    python scripts/build_cross_links.py --vault ./examples --dry-run
+    python scripts/build_cross_links.py --vault ./examples
+    python scripts/build_cross_links.py --vault ./examples --apply
     python scripts/build_cross_links.py --config config.yaml --preview "示例词"
+
+默认只预演（dry-run）；只有显式指定 --apply 才写入。--dry-run 保留用于
+向下兼容，与 --apply 同时指定时优先 dry-run。
 """
 
 from __future__ import print_function
@@ -46,6 +50,8 @@ MAX_PER_SUBJECT = 6
 HEADING_EXTRA_WEIGHT = 4
 # 一个词条在多少篇笔记中命中就触发全库泛词熔断。
 GLOBAL_DF_LIMIT = 35
+# 默认禁止自动连接的歧义缩写；可用 config.yaml 覆盖（空字符串表示关闭）。
+DEFAULT_AMBIGUOUS_ACRONYMS = "MS,RA,PE,CT,AS"
 
 SKIP_DIR_NAMES = {
     "images",
@@ -147,6 +153,9 @@ def normalized_generic_set():
 
 
 GENERIC_TERMS = normalized_generic_set()
+DEFAULT_AMBIGUOUS_ACRONYM_TERMS = frozenset(
+    normalize_match(term) for term in DEFAULT_AMBIGUOUS_ACRONYMS.split(",")
+)
 
 
 def significant_count(text):
@@ -981,7 +990,8 @@ def compute_term_document_frequency(notes, ac):
     """统计每个词条在多少篇笔记的正文/标题中命中（按笔记去重）。"""
     doc_freq = [0] * len(ac.term_lengths)
     for note in notes:
-        for tid in ac.count(note.analysis):
+        # Aho-Corasick 的坐标和 ASCII 边界都只基于规范化文本，绝不回用原文坐标。
+        for tid in ac.count(normalize_match(note.analysis)):
             doc_freq[tid] += 1
     return doc_freq
 
@@ -1067,7 +1077,7 @@ def _atomic_write(path, data):
 
 def render_block(rows, newline):
     # 标记注释与 callout 之间保留空行，Obsidian 才会把 callout 渲染成折叠框。
-    lines = [START_MARKER, "", "> [!tip]- 跨学科自动关联"]
+    lines = [START_MARKER, "", "> [!tip]- 可能相关（仅按关键词匹配）"]
     for subject_idx in range(len(SUBJECT_ORDER)):
         links = rows.get(subject_idx)
         if not links:
@@ -1085,18 +1095,32 @@ def generate_links_for_note(
     term_targets,
     link_names,
     max_per_subject,
+    blocked_pairs=None,
+    ambiguous_acronyms=None,
 ):
-    counts = ac.count(note.analysis)
+    # 词典词条已经过同样的规范化；匹配位置与词边界也都取规范化后的文本。
+    counts = ac.count(normalize_match(note.analysis))
     if not counts:
         return {}, {}
-    heading_counts = ac.count(note.heading_text) if note.heading_text else {}
+    heading_counts = (
+        ac.count(normalize_match(note.heading_text)) if note.heading_text else {}
+    )
+    if ambiguous_acronyms is None:
+        ambiguous_acronyms = DEFAULT_AMBIGUOUS_ACRONYM_TERMS
 
     per_subject = {}
     for tid, count in counts.items():
+        targets = term_targets[tid]
+        if not targets or targets[0].norm in ambiguous_acronyms:
+            continue
         head_count = heading_counts.get(tid, 0)
         score = count + HEADING_EXTRA_WEIGHT * head_count
-        for target in term_targets[tid]:
+        for target in targets:
             if target.subject_idx == note.subject_idx:
+                continue
+            if blocked_pairs and _is_blocked_pair(
+                note, target, notes[target.note_idx], blocked_pairs
+            ):
                 continue
             bucket = per_subject.setdefault(target.subject_idx, {})
             old = bucket.get(target.note_idx)
@@ -1224,6 +1248,40 @@ def _split_csv(value):
     return [item.strip() for item in re.split(r"[,，]", value or "") if item.strip()]
 
 
+def _parse_blocked_pairs(value):
+    """解析有方向的 source>target 词对，比较统一采用 normalize_match。"""
+    pairs = set()
+    for item in _split_csv(value):
+        normalized = normalize_match(item)
+        if normalized.count(">") != 1:
+            raise ValueError(
+                "blocked_pairs 每项必须使用 source>target 格式：{}".format(item)
+            )
+        source, target = (part.strip() for part in normalized.split(">", 1))
+        if not source or not target:
+            raise ValueError("blocked_pairs 的 source 和 target 均不能为空：{}".format(item))
+        pairs.add((source, target))
+    return pairs
+
+
+def _note_identity_norms(note):
+    """核心词、文件名及别名都可作为有方向词对的端点。"""
+    norms = {note.core_norm, note.basename_norm}
+    norms.update(note.terms)
+    return {norm for norm in norms if norm}
+
+
+def _is_blocked_pair(note, target, target_note, blocked_pairs):
+    source_norms = _note_identity_norms(note)
+    target_norms = _note_identity_norms(target_note)
+    target_norms.add(target.norm)
+    target_norms.add(normalize_match(target.display))
+    return any(
+        source_norm in source_norms and target_norm in target_norms
+        for source_norm, target_norm in blocked_pairs
+    )
+
+
 def _contains_markdown(path):
     for _dirpath, dirnames, filenames in os.walk(path):
         dirnames[:] = [
@@ -1329,9 +1387,14 @@ def main(argv=None):
         help="额外泛词，逗号分隔",
     )
     parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="实际写入关联块；不指定时默认只预演，不写入文件",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="只计算并显示结果，不写入文件",
+        help="只计算并显示结果（默认）；与 --apply 同时指定时优先本选项",
     )
     parser.add_argument(
         "--preview",
@@ -1360,6 +1423,9 @@ def main(argv=None):
         help="连文件名核心词也参与高频熔断（默认保留核心词，避免误删疾病主体）",
     )
     args = parser.parse_args(argv)
+    dry_run = args.dry_run or not args.apply
+    if args.dry_run and args.apply:
+        print("提示：同时指定 --dry-run 与 --apply，按 DRY-RUN 处理，不写入文件。")
 
     try:
         config = _load_config(args.config)
@@ -1428,6 +1494,23 @@ def main(argv=None):
     )
     for term in _split_csv(noise_value):
         GENERIC_TERMS.add(normalize_match(term))
+    # 必须在 load_notes() 构建各笔记词条之前执行；同名时 keep_terms 优先。
+    for term in _split_csv(config.get("keep_terms", "")):
+        GENERIC_TERMS.discard(normalize_match(term))
+
+    ambiguous_value = config.get(
+        "ambiguous_acronyms", DEFAULT_AMBIGUOUS_ACRONYMS
+    )
+    ambiguous_acronyms = set(
+        normalize_match(term)
+        for term in _split_csv(ambiguous_value)
+        if normalize_match(term)
+    )
+    try:
+        blocked_pairs = _parse_blocked_pairs(config.get("blocked_pairs", ""))
+    except ValueError as exc:
+        print("错误：{}".format(exc), file=sys.stderr)
+        return 2
 
     warnings = []
     notes, skipped_dirs = load_notes(vault, warnings)
@@ -1443,10 +1526,14 @@ def main(argv=None):
     terms = []
     term_targets = []
     fused_terms = []
+    ambiguous_terms = []
     protected_core_terms = 0
     over_limit_terms = 0
     for tid, term in enumerate(all_terms):
         targets = all_targets_by_norm[term]
+        if term in ambiguous_acronyms:
+            ambiguous_terms.append(term)
+            continue
         if doc_freq[tid] > df_limit:
             over_limit_terms += 1
             is_core_title = any(target.is_core for target in targets)
@@ -1482,6 +1569,8 @@ def main(argv=None):
             term_targets,
             link_names,
             max_per_subject,
+            blocked_pairs=blocked_pairs,
+            ambiguous_acronyms=ambiguous_acronyms,
         )[0]
         block = render_block(rows, note.newline) if rows else ""
         if block:
@@ -1498,7 +1587,7 @@ def main(argv=None):
         else:
             new_text = compose_note(note, block)
         if new_text != note.text:
-            if not args.dry_run:
+            if not dry_run:
                 data = new_text.encode("utf-8-sig" if note.bom else "utf-8")
                 try:
                     _atomic_write(note.path, data)
@@ -1529,6 +1618,14 @@ def main(argv=None):
         len(terms),
         len(set(t.note_idx for targets in term_targets for t in targets)),
     ))
+    if ambiguous_terms:
+        labels = [
+            term.upper() if re.match(r"^[a-z][a-z0-9_]*$", term) else term
+            for term in ambiguous_terms
+        ]
+        print("警告：发现歧义缩写，跳过自动连接；共 {} 个词条：{}".format(
+            len(ambiguous_terms), "、".join(labels)
+        ))
     print("全库高频熔断：>{} 篇命中词条 {} 个，剔除 {} 个，保留文件名核心词 {} 个".format(
         df_limit, over_limit_terms, len(fused_terms), protected_core_terms
     ))
@@ -1539,7 +1636,7 @@ def main(argv=None):
             for count, term in fused_terms[:12]
         )
         print("  熔断示例：{}".format(examples))
-    if args.dry_run:
+    if dry_run:
         print("本次运行：DRY-RUN（不写入）")
         print("本次将改写：{} 篇；内容不变：{} 篇；无跨科命中：{} 篇".format(
             written, unchanged, notes_without_links

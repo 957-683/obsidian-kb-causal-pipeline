@@ -20,11 +20,15 @@ import re
 import sys
 import unicodedata
 from collections import Counter, OrderedDict, defaultdict
+from decimal import Decimal
 from pathlib import Path
 
 
 DEFAULT_ROOT = Path(".")
 DEFAULT_OUTPUT = Path("ocr_anomalies_report.md")
+REPORT_WARNING = (
+    u"本扫描仅覆盖规则型字符/格式异常；未检出不代表剂量、单位或医学数值正确"
+)
 SKIP_DIRS = {
     ".obsidian",
     ".trash",
@@ -52,8 +56,22 @@ BAD_SYMBOL_CHARS = u"∇□■○\ufffd"
 BAD_SYMBOL_RE = re.compile(u"[∇□■○\ufffd]")
 HTML_TAG_RE = re.compile(r"</?[A-Za-z][A-Za-z0-9]*(?:\s[^<>]*?)?/?>")
 
-UNIT_RE = re.compile(
-    r"(?<![A-Za-z])(?:mg/24h|mmol/L|mg/L|g/L|mmHg|U/L|kPa|nm)(?![A-Za-z])"
+UNIT_PATTERN = r"(?:mg/24h|mmol/L|mg/L|g/L|mmHg|U/L|kPa|nm)"
+UNIT_RE = re.compile(r"(?<![A-Za-z])" + UNIT_PATTERN + r"(?![A-Za-z])")
+DEGREE_UNIT_RE = re.compile(
+    r"(?<![\d.])\d+(?:\.\d+)?\s*°\s*/\s*L(?![A-Za-z])"
+)
+RNG_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:\d+(?:\.\d+)?\s*)?rng(?![A-Za-z0-9_])"
+)
+RNG_DOSE_CONTEXT_RE = re.compile(
+    r"(?:dose|dosage|milligrams?|mg)\s*[:：=]?\s*$", re.IGNORECASE
+)
+REFERENCE_RANGE_RE = re.compile(
+    r"(?<![\d.])(?P<first>\d+(?:\.\d+)?)\s*[~～]\s*"
+    r"(?P<second>\d+(?:\.\d+)?)\s*(?P<unit>"
+    + UNIT_PATTERN
+    + r")(?![A-Za-z])"
 )
 
 IMMUNE_CONTEXT_RE = re.compile(
@@ -748,6 +766,35 @@ def unit_issue(line, start, end):
     return None
 
 
+def is_rng_candidate(line, match):
+    """数值后的 rng 直接命中；裸 rng 仅在中文、剂量或独立 token 语境命中。"""
+    snippet = match.group(0)
+    if any(ch.isdigit() for ch in snippet):
+        return True
+    context = line[: match.start()] + line[match.end() :]
+    if any(is_cjk(ch) for ch in context):
+        return True
+    if RNG_DOSE_CONTEXT_RE.search(line[: match.start()]):
+        return True
+    return re.search(r"[A-Za-z]", context) is None
+
+
+def add_manual_review(
+    entries, path, line_no, original, reason
+):
+    """按源文件行聚合核对原因，同一行同一原因只保留一次。"""
+    key = (path, line_no)
+    if key not in entries:
+        entries[key] = {
+            "path": path,
+            "line": line_no,
+            "text": clean_context(original),
+            "reasons": [],
+        }
+    if reason not in entries[key]["reasons"]:
+        entries[key]["reasons"].append(reason)
+
+
 def extract_context(line, start, end):
     """
     正文按句提取“原句”；表格行按当前 <tr> 的单元格文本提取，避免输出整张表。
@@ -869,6 +916,8 @@ def write_report(
     lines = []
     lines.append(u"# OCR 错字与符号乱码只读体检报告")
     lines.append("")
+    lines.append(u"> **%s**" % REPORT_WARNING)
+    lines.append("")
     lines.append(
         u"- 扫描时间：%s"
         % datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -935,6 +984,30 @@ def write_report(
         u"本报告不建议自动替换。"
     )
     lines.append("")
+
+    manual_entries = scan_stats.get("manual_review_entries", [])
+    lines.append(u"## 人工数值核对清单")
+    lines.append("")
+    lines.append(
+        u"按路径和行号去重，汇总常规单位、剂量/单位异常及参考范围；"
+        u"常规单位命中仅表示格式规则匹配，不表示数值正确。"
+    )
+    lines.append("")
+    if not manual_entries:
+        lines.append(u"未检出剂量、单位或参考值相关行。")
+        lines.append("")
+    else:
+        for entry in manual_entries:
+            lines.append(
+                u"- %s｜行号：%d｜命中原因/类型：%s｜原文：%s"
+                % (
+                    md_code(entry["path"]),
+                    entry["line"],
+                    u"；".join(entry["reasons"]),
+                    md_code(entry["text"]),
+                )
+            )
+        lines.append("")
 
     lines.append(u"## A 类建议修复映射（仅建议，尚未执行）")
     lines.append("")
@@ -1016,7 +1089,8 @@ def write_report(
     lines.append("")
     lines.append(
         u"规则：检查 `g/L`、`mg/L`、`mg/24h`、`mmol/L`、`mmHg`、`U/L`、`kPa`、`nm` "
-        u"前后 8 个字符内的异常符号、乱码、重复比较符，以及 `<`/`>` 缺少数值的残缺表达式。"
+        u"前后 8 个字符内的异常符号、乱码、重复比较符，以及 `<`/`>` 缺少数值的残缺表达式；"
+        u"另检查 `10°/L` 类上标误识、`0.5rng`/剂量语境下独立 `rng` 和 `~`/`～` 参考范围倒挂。"
     )
     lines.append("")
     lines.append(
@@ -1026,7 +1100,7 @@ def write_report(
     lines.append("")
     lines.append(
         u"> 本类只根据单位前后字符与比较式给出候选，不针对任何特定稿件；"
-        u"结果为空表示当前语料未触发规则。"
+        u"结果为空表示当前语料未触发规则。上标、`rng` 与倒挂范围均不建议自动替换。"
     )
     lines.append("")
     _write_category_section(
@@ -1220,6 +1294,7 @@ def scan(root, output_path, subjects=None):
     scan_stats["files"] = len(files)
     findings = []
     read_errors = []
+    manual_reviews = OrderedDict()
 
     for file_index, path in enumerate(files, 1):
         try:
@@ -1302,11 +1377,25 @@ def scan(root, output_path, subjects=None):
             # 单位周边异常
             for unit_match in UNIT_RE.finditer(masked):
                 scan_stats["unit_occurrences"] += 1
+                add_manual_review(
+                    manual_reviews,
+                    relpath,
+                    line_index,
+                    original,
+                    u"常规单位命中（仅格式识别）：" + unit_match.group(0),
+                )
                 reason = unit_issue(
                     masked, unit_match.start(), unit_match.end()
                 )
                 if reason is None:
                     continue
+                add_manual_review(
+                    manual_reviews,
+                    relpath,
+                    line_index,
+                    original,
+                    u"B 类/检验单位周边异常：" + reason,
+                )
                 snippet = masked[
                     max(0, unit_match.start() - 8) : unit_match.end() + 8
                 ].strip()
@@ -1326,6 +1415,91 @@ def scan(root, output_path, subjects=None):
                             unit_match.end(),
                         ),
                     )
+                )
+
+            # 度数符号冒充上标，如 10°/L；只提示人工核对，不猜测具体指数。
+            for match in DEGREE_UNIT_RE.finditer(masked):
+                scan_stats["degree_unit_findings"] += 1
+                snippet = match.group(0)
+                suggestion = u"人工核对是否为 10^9/L 等上标单位；不要自动替换"
+                findings.append(
+                    Finding(
+                        "units",
+                        "B",
+                        u"度数符号冒充数值上标（如 10°/L）",
+                        relpath,
+                        line_index,
+                        match.start(),
+                        match.end(),
+                        snippet,
+                        extract_context(original, match.start(), match.end()),
+                        suggestion,
+                    )
+                )
+                add_manual_review(
+                    manual_reviews,
+                    relpath,
+                    line_index,
+                    original,
+                    u"B 类/度数符号冒充上标：" + snippet + u"；人工核对 10^9/L 等",
+                )
+
+            # rng 仅在数值/中文/剂量语境下作为完整 token 命中，避免英文单词误报。
+            for match in RNG_RE.finditer(masked):
+                if not is_rng_candidate(masked, match):
+                    continue
+                scan_stats["rng_findings"] += 1
+                snippet = match.group(0)
+                suggestion = u"疑似 mg 被误识为 rng；人工确认是否应为 mg，不要自动替换"
+                findings.append(
+                    Finding(
+                        "units",
+                        "B",
+                        u"疑似 mg 被误识为 rng",
+                        relpath,
+                        line_index,
+                        match.start(),
+                        match.end(),
+                        snippet,
+                        extract_context(original, match.start(), match.end()),
+                        suggestion,
+                    )
+                )
+                add_manual_review(
+                    manual_reviews,
+                    relpath,
+                    line_index,
+                    original,
+                    u"B 类/疑似 mg 误识：" + snippet + u"；人工确认 mg",
+                )
+
+            # 带单位的数值范围，仅在前值大于后值时报告明显倒挂。
+            for match in REFERENCE_RANGE_RE.finditer(masked):
+                if Decimal(match.group("first")) <= Decimal(match.group("second")):
+                    continue
+                scan_stats["inverted_range_findings"] += 1
+                snippet = match.group(0)
+                suggestion = u"参考范围前值大于后值；人工核对原始数值，不要自动交换"
+                findings.append(
+                    Finding(
+                        "units",
+                        "B",
+                        u"参考范围疑似倒挂（前值大于后值）",
+                        relpath,
+                        line_index,
+                        match.start(),
+                        match.end(),
+                        snippet,
+                        extract_context(original, match.start(), match.end()),
+                        suggestion,
+                    )
+                )
+                add_manual_review(
+                    manual_reviews,
+                    relpath,
+                    line_index,
+                    original,
+                    u"B 类/参考范围倒挂：" + snippet,
                 )
 
             # 英文缩写/白介素误识
@@ -1448,6 +1622,13 @@ def scan(root, output_path, subjects=None):
                 flush=True,
             )
 
+    manual_entries = sorted(
+        manual_reviews.values(),
+        key=lambda entry: (entry["path"].lower(), entry["line"]),
+    )
+    scan_stats["manual_review_entries"] = manual_entries
+    scan_stats["manual_review_lines"] = len(manual_entries)
+
     result = write_report(
         findings,
         subject_counts,
@@ -1510,6 +1691,19 @@ def main():
     print(
         "Formula: unclosed=%d, garbled_segments=%d"
         % (result["unclosed_count"], result["garbled_count"])
+    )
+    print(
+        "New unit findings: degree_as_superscript=%d, rng_as_mg=%d, "
+        "inverted_reference_range=%d"
+        % (
+            scan_stats.get("degree_unit_findings", 0),
+            scan_stats.get("rng_findings", 0),
+            scan_stats.get("inverted_range_findings", 0),
+        )
+    )
+    print(
+        "Manual numeric review lines: %d"
+        % scan_stats.get("manual_review_lines", 0)
     )
     if read_errors:
         print("Read errors: %d" % len(read_errors))

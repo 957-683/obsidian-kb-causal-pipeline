@@ -1,0 +1,20 @@
+{
+  "card_note": "03_内科/左心功能不全表现",
+  "cards": [
+    {
+      "title": "安全落盘预演示例",
+      "relation": "explicit_causal",
+      "mechanism": "在本教学模型中，左心室泵血能力下降直接减少心输出量；此句仅用于演示草稿落盘。",
+      "bullets": [
+        {
+          "source_note": "01_生理/心泵功能与肺循环",
+          "label": "泵血与输出量",
+          "quote": "在本教学模型中，左心室泵血能力下降会直接减少心输出量，使单位时间由左心室送出的血量降低。",
+          "anchor": "kb-demo-heart"
+        }
+      ],
+      "warnings": []
+    }
+  ],
+  "abstain_reason": ""
+}
