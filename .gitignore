@@ -40,6 +40,7 @@ build/
 dist/
 .apply-cards-*
 .crosslink-*
+.kb-annotations/
 
 # ---- Python 与编辑器缓存 ----
 .venv/

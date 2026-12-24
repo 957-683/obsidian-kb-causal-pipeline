@@ -1,10 +1,28 @@
 # Obsidian 跨科知识库因果链流水线
 
-> v0.2：用**块级锚点**、**可验证的逐字引文**、**折叠 Callout** 和**异源多模型互审**，把 Obsidian 笔记连接成可追溯、可复核、可拒绝的因果链卡片。关键词双链只表示“可能相关”，不代表严格因果关系。
+> v0.3：在 v0.2 的**块级锚点**、**可验证的逐字引文**、**折叠 Callout** 和**异源多模型互审**之上，新增纯标准库 Layer 2 批注兼容层 `scripts/kb_markup.py` 与 Obsidian 批注样式 `obsidian/kb-annotations.css`。关键词双链只表示“可能相关”，不代表严格因果关系。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
+
+---
+
+## v0.3 更新：批注兼容层与 Obsidian 样式
+
+`scripts/kb_markup.py` 是纯标准库兼容层，只识别并处理两类 Layer 2 生成标记：
+
+- 原位高亮：`<mark class="kb-hl kb-hl-red">...</mark>`（同样支持 `gray` / `cyan`）；
+- 生成 callout：标题带 `gen-` id 的引用块，例如 `> [!kb-note|gen-abc aside-r] ...`。
+
+`strip_generated(rendered) == original` 对 LF、CRLF 和 UTF-8 BOM 逐字节成立，因此 **100% 逐字引文校验与跨科双链保持不变**：`verify_causal_cards.py` 只在引文校验前剥离 `kb-hl` 标签，`build_cross_links.py` 只在匹配分析时忽略生成内容，写回原文不变。新增的 `tests/test_kb_markup.py` 与既有测试合计 **29 项**。
+
+### 在 Obsidian 中启用 `obsidian/kb-annotations.css`
+
+1. 将仓库中的 `obsidian/kb-annotations.css` 复制到你的 vault 的 `.obsidian/snippets/` 目录。
+2. 在 Obsidian 打开 Settings → Appearance → CSS snippets，点击刷新按钮并启用 `kb-annotations`。
+3. 阅读视图下即可看到红/灰/青三色低饱和高亮；宽屏（≥1100px）时，`aside-r` 批注会浮动到右侧边栏，窄屏、移动端与打印则自动回退为文内 callout。
+4. 该样式是可选的：未启用时笔记仍可正常阅读，生成标记不会隐藏任何正文。
 
 ---
 
@@ -91,6 +109,7 @@ JSON 草稿 ──► dry-run + diff ──► .bak + 原子替换 ──► 写
 ├── scripts/
 │   ├── build_cross_links.py          # 关键词候选双链；默认 dry-run
 │   ├── verify_causal_cards.py        # 锚点、顺序、逐字引文与省略 WARNING
+│   ├── kb_markup.py                  # Layer 2 生成标记兼容层（kb-hl / gen- callout）
 │   ├── apply_cards.py                # JSON 渲染、锚点追加、备份与原子落盘
 │   ├── scan_latex_bugs.py            # LaTeX/Markdown 渲染故障只读扫描
 │   ├── scan_ocr_bugs.py              # OCR 规则扫描与人工数值核对清单
@@ -101,7 +120,11 @@ JSON 草稿 ──► dry-run + diff ──► .bak + 原子替换 ──► 写
 │   ├── 02_病理/肺淤血与水肿机制.md
 │   ├── 03_内科/左心功能不全表现.md
 │   └── draft.example.json            # 可直接预演的原创 JSON 草稿
-├── tests/test_pipeline.py
+├── obsidian/
+│   └── kb-annotations.css            # 三色高亮与宽屏右侧边栏批注样式
+├── tests/
+│   ├── test_pipeline.py
+│   └── test_kb_markup.py
 ├── config.example.yaml
 ├── requirements.txt
 ├── .gitignore
@@ -184,7 +207,7 @@ LaTeX 预期为 **3 篇、0 命中**；OCR 示例预期为 **0 findings**。扫�
 python -m unittest discover -s tests -v
 ```
 
-当前回归共 **19 项**，覆盖省略否定词、乱序、科学计数法、多行/列表锚点、同名路径、回收站、大小写与歧义缩写、禁止词对、落盘闭环、OCR 新规则和三目录示例。
+当前回归共 **29 项**，覆盖省略否定词、乱序、科学计数法、多行/列表锚点、同名路径、回收站、大小写与歧义缩写、禁止词对、落盘闭环、OCR 新规则、三目录示例，以及 v0.3 兼容层的 LF/CRLF/BOM 逐字节回环与双链忽略生成内容。
 
 ---
 

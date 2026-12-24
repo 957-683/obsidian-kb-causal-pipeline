@@ -34,6 +34,14 @@ import sys
 import tempfile
 import unicodedata
 
+try:  # Package import (tests / `python -m scripts...`)
+    from .kb_markup import strip_generated
+except ImportError:  # Direct script execution (`python scripts/...`)
+    try:
+        from scripts.kb_markup import strip_generated
+    except ImportError:
+        from kb_markup import strip_generated
+
 
 DEFAULT_VAULT = "."
 
@@ -761,7 +769,11 @@ def load_notes(vault, warnings):
         except MarkerBlockError as exc:
             warnings.append("标记损坏，已跳过：{} ({})".format(path, exc))
             continue
-        analysis_body = strip_code_and_images(body_no_blocks)
+        # Match links against visible note text only.  Generated kb-hl tags
+        # would split words, and generated gen- callouts (for example future
+        # Layer 3 exam distractors) must never create false links.  The raw
+        # body kept for write-back is unchanged.
+        analysis_body = strip_code_and_images(strip_generated(body_no_blocks))
         note = Note()
         note.path = path
         note.relpath = os.path.relpath(path, vault).replace(os.sep, "/")

@@ -1,0 +1,153 @@
+/* Layer 2 in-note annotations (pilot v2)
+ *
+ * Design goals:
+ *  - exactly three low-saturation highlight styles: warm red, soft gray, pale cyan;
+ *  - readable with or without this snippet (no content is hidden);
+ *  - Reading View on wide screens floats `aside-r` callouts to a right margin;
+ *  - narrow screens and mobile fall back to compact in-flow callouts.
+ *
+ * Colour normalisation:
+ *   original red / yellow / green / orange -> kb-hl-red  (key points)
+ *   original gray                         -> kb-hl-gray (secondary points)
+ *   original cyan                         -> kb-hl-cyan (section labels)
+ *
+ * The callout metadata contains "aside-r" (whitespace-separated), for example
+ *   > [!kb-note|gen-abc123 aside-r] ...
+ * Obsidian exposes that metadata via data-callout-metadata.
+ */
+
+.theme-light {
+  --kb-hl-red-bg: rgba(176, 88, 74, 0.16);
+  --kb-hl-red-line: rgba(135, 63, 53, 0.42);
+  --kb-hl-gray-bg: rgba(96, 102, 108, 0.14);
+  --kb-hl-gray-line: rgba(82, 88, 94, 0.34);
+  --kb-hl-cyan-bg: rgba(63, 143, 158, 0.15);
+  --kb-hl-cyan-line: rgba(45, 115, 130, 0.36);
+  --kb-aside-bg: rgba(255, 255, 255, 0.82);
+  --kb-aside-border: rgba(60, 65, 72, 0.22);
+}
+
+.theme-dark {
+  --kb-hl-red-bg: rgba(214, 124, 108, 0.22);
+  --kb-hl-red-line: rgba(229, 150, 134, 0.48);
+  --kb-hl-gray-bg: rgba(180, 184, 190, 0.17);
+  --kb-hl-gray-line: rgba(190, 194, 200, 0.36);
+  --kb-hl-cyan-bg: rgba(92, 187, 202, 0.19);
+  --kb-hl-cyan-line: rgba(118, 204, 218, 0.42);
+  --kb-aside-bg: rgba(38, 41, 46, 0.9);
+  --kb-aside-border: rgba(160, 166, 174, 0.26);
+}
+
+mark.kb-hl {
+  color: inherit;
+  padding: 0.03em 0.1em;
+  border-radius: 2px;
+  text-decoration: none;
+  background-clip: padding-box;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+mark.kb-hl-red {
+  background-color: var(--kb-hl-red-bg);
+  border-bottom: 1px solid var(--kb-hl-red-line);
+}
+
+mark.kb-hl-gray {
+  background-color: var(--kb-hl-gray-bg);
+  border-bottom: 1px solid var(--kb-hl-gray-line);
+}
+
+mark.kb-hl-cyan {
+  background-color: var(--kb-hl-cyan-bg);
+  border-bottom: 1px solid var(--kb-hl-cyan-line);
+}
+
+/* Generated callouts stay compact and never hide their text. */
+.callout[data-callout="kb-note"],
+.callout[data-callout="kb-mnemonic"],
+.callout[data-callout="kb-edition"] {
+  margin-top: 0.55em;
+  margin-bottom: 0.85em;
+  padding: 0.55em 0.8em;
+  font-size: 0.92em;
+  line-height: 1.55;
+}
+
+.callout[data-callout="kb-note"] {
+  --callout-color: 92, 122, 138;
+}
+
+.callout[data-callout="kb-mnemonic"] {
+  --callout-color: 137, 104, 72;
+}
+
+.callout[data-callout="kb-edition"] {
+  --callout-color: 160, 78, 66;
+}
+
+.callout[data-callout="kb-note"] .callout-title,
+.callout[data-callout="kb-mnemonic"] .callout-title,
+.callout[data-callout="kb-edition"] .callout-title {
+  font-weight: 600;
+}
+
+.callout[data-callout="kb-note"] .callout-content,
+.callout[data-callout="kb-mnemonic"] .callout-content,
+.callout[data-callout="kb-edition"] .callout-content {
+  color: inherit;
+}
+
+/* Wide Reading View: aside-r callouts form a stable right-hand rail. */
+@media (min-width: 1100px) {
+  .markdown-preview-view
+    .callout[data-callout^="kb-"][data-callout-metadata*="aside-r"] {
+    float: right;
+    clear: right;
+    width: min(280px, 32%);
+    margin: 0.25em 0 0.75em 1.15em;
+    padding: 0.5em 0.7em;
+    font-size: 0.86em;
+    background-color: var(--kb-aside-bg);
+    border: 1px solid var(--kb-aside-border);
+    border-left-width: 3px;
+    border-radius: 4px;
+    break-inside: avoid;
+  }
+
+  .markdown-preview-view
+    .callout[data-callout^="kb-"][data-callout-metadata*="aside-r"]
+    .callout-title {
+    margin-bottom: 0.2em;
+  }
+}
+
+/* Narrow windows and mobile: compact callout below the paragraph. */
+@media (max-width: 1099px) {
+  .callout[data-callout^="kb-"][data-callout-metadata*="aside-r"] {
+    float: none;
+    clear: both;
+    width: auto;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+.is-mobile .callout[data-callout^="kb-"][data-callout-metadata*="aside-r"],
+.is-phone .callout[data-callout^="kb-"][data-callout-metadata*="aside-r"] {
+  float: none;
+  clear: both;
+  width: auto;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+@media print {
+  .callout[data-callout^="kb-"][data-callout-metadata*="aside-r"] {
+    float: none;
+    clear: both;
+    width: auto;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}

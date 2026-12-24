@@ -23,6 +23,14 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Optional
 
+try:  # Package import (tests / `python -m scripts...`)
+    from .kb_markup import strip_kb_highlights
+except ImportError:  # Direct script execution (`python scripts/...`)
+    try:
+        from scripts.kb_markup import strip_kb_highlights
+    except ImportError:
+        from kb_markup import strip_kb_highlights
+
 DEFAULT_CARD_PREFIX = "> [!abstract]- 🔗 跨科因果链："
 DEFAULT_ANCHOR_PREFIX = "kb-"
 DEFAULT_LINK_LABEL = "原书"
@@ -158,7 +166,13 @@ def load_anchor_paragraphs(
                     f"锚点重复: {path.name} ^{anchor} (line {lineno})"
                 )
             else:
-                anchors[anchor] = "\n".join(block_lines).strip()
+                # Layer 2 may wrap quoted source text in generated
+                # <mark class="kb-hl ..."> tags.  Strip only those tags before
+                # the strict byte-for-byte citation check; no other text is
+                # relaxed.
+                anchors[anchor] = strip_kb_highlights(
+                    "\n".join(block_lines).strip()
+                )
         block_lines = []
         block_kind = None
 
