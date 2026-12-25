@@ -6,6 +6,20 @@
 ![Python](https://img.shields.io/badge/Python-3.9%2B-blue.svg)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)
 
+## Use as an AI Agent Skill / 作为 AI Agent Skill 使用
+
+[`SKILL.md`](SKILL.md) is a standard Agent Skill entry point for Claude Code, Cursor, Codex, and the `skills` CLI. It packages the repository's dry-run-first workflow for zero-hallucination causal-card verification, cross-subject candidate links, the Layer 2 markup compatibility layer, and the Obsidian sidebar annotation CSS. / 本仓库提供标准 [`SKILL.md`](SKILL.md) 入口，兼容 Claude Code、Cursor、Codex 与 `skills` CLI，封装了零幻觉因果卡校验、跨科候选双链、Layer 2 批注兼容层与 Obsidian 侧边栏批注 CSS 的“先预演、后写入”工作流。
+
+**One-line install with the skills CLI / 使用 skills CLI 一键安装**
+
+```bash
+npx skills add 957-683/obsidian-kb-causal-pipeline
+```
+
+**Manual install / 手动安装**
+
+Clone or copy this repository into your agent client's `skills/obsidian-kb-causal-pipeline/` directory; the client will discover `SKILL.md` automatically. The required layout is `skills/obsidian-kb-causal-pipeline/SKILL.md`; use the personal or project-level `skills/` root supported by your client. / 将本仓库克隆或复制到所用 Claude Code / Cursor / Codex 客户端的 `skills/obsidian-kb-causal-pipeline/` 目录即可自动识别 `SKILL.md`；只要最终布局为 `skills/obsidian-kb-causal-pipeline/SKILL.md`，具体使用个人级还是项目级 `skills/` 根目录由客户端决定。
+
 ---
 
 ## v0.3 更新：批注兼容层与 Obsidian 样式
@@ -106,6 +120,7 @@ JSON 草稿 ──► dry-run + diff ──► .bak + 原子替换 ──► 写
 
 ```text
 .
+├── SKILL.md                          # AI Agent Skill 入口（Claude Code / Cursor / Codex）
 ├── scripts/
 │   ├── build_cross_links.py          # 关键词候选双链；默认 dry-run
 │   ├── verify_causal_cards.py        # 锚点、顺序、逐字引文与省略 WARNING
